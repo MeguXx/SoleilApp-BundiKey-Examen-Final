@@ -6,8 +6,11 @@ import {PedidoProvider} from './src/infrastructure/PedidoContext';
 import LoginScreen from './src/presentation/screens/LoginScreen';
 import ListadoScreen from './src/presentation/screens/ListadoScreen';
 import FormularioPedidoScreen from './src/presentation/screens/FormularioPedidoScreen';
+import CatalogoScreen from './src/presentation/screens/CatalogoScreen';
+import PerfilScreen from './src/presentation/screens/PerfilScreen';
+import { CatalogProvider } from './src/infrastructure/CatalogContext';
 
-type ScreenName = 'login' | 'listado' | 'formulario';
+type ScreenName = 'login' | 'listado' | 'formulario' | 'catalogo' | 'perfil';
 
 type Navigation = {
   navigate: (screen: ScreenName, params?: {pedido?: any}) => void;
@@ -22,7 +25,9 @@ function App() {
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <AuthProvider>
         <PedidoProvider>
-          <AppContent />
+          <CatalogProvider>
+            <AppContent />
+          </CatalogProvider>
         </PedidoProvider>
       </AuthProvider>
     </SafeAreaProvider>
@@ -63,6 +68,22 @@ function AppContent() {
     return (
       <View style={styles.container}>
         <FormularioPedidoScreen route={{params: formParams}} navigation={navigation} />
+      </View>
+    );
+  }
+
+  if (screen === 'catalogo') {
+    return (
+      <View style={styles.container}>
+        <CatalogoScreen navigation={navigation} />
+      </View>
+    );
+  }
+
+  if (screen === 'perfil') {
+    return (
+      <View style={styles.container}>
+        <PerfilScreen navigation={navigation} />
       </View>
     );
   }

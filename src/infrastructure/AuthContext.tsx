@@ -1,4 +1,13 @@
-import React, {createContext, useContext, useReducer, useState, type ReactNode} from 'react';
+import React, {createContext, useContext, useEffect, useReducer, type ReactNode} from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import { auth } from './firebase';
 
 type AuthUser = {
   identificador: string;
@@ -7,6 +16,7 @@ type AuthUser = {
   nombre?: string;
   telefono?: string;
   direccion?: string;
+  uid?: string;
 };
 
 type AuthState = {
@@ -16,18 +26,19 @@ type AuthState = {
 
 type AuthAction = {type: 'LOGIN'; payload: AuthUser} | {type: 'LOGOUT'};
 
+type AuthResult = {
+  success: boolean;
+  message?: string;
+};
+
 type AuthContextValue = AuthState & {
-  login: (identificador: string, password: string) => boolean;
-  logout: () => void;
-  register: (userData: Omit<AuthUser, 'identificador'>) => boolean;
-  recoverPassword: (email: string) => boolean;
+  login: (identificador: string, password: string) => Promise<AuthResult>;
+  logout: () => Promise<void>;
+  register: (userData: Omit<AuthUser, 'identificador' | 'uid'>) => Promise<AuthResult>;
+  recoverPassword: (email: string) => Promise<AuthResult>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-const initialUsers: AuthUser[] = [
-  { identificador: 'admin', email: 'admin@lasoleil.com', password: '123', nombre: 'Administrador' }
-];
 
 function authReducer(state: AuthState, action: AuthAction): AuthState {
   switch (action.type) {
@@ -39,42 +50,133 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 
 export function AuthProvider({children}: {children: ReactNode}) {
   const [state, dispatch] = useReducer(authReducer, { isAuthenticated: false, user: null });
-  const [users, setUsers] = useState<AuthUser[]>(initialUsers);
 
-  const login = (identificador: string, password: string) => {
-    const normalizedInput = identificador.trim().toLowerCase();
-    const foundUser = users.find(u => 
-      (u.identificador.toLowerCase() === normalizedInput || u.email.toLowerCase() === normalizedInput) && 
-      u.password === password
-    );
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        dispatch({
+          type: 'LOGIN',
+          payload: {
+            identificador: firebaseUser.email ?? firebaseUser.uid,
+            email: firebaseUser.email ?? '',
+            nombre: firebaseUser.displayName ?? '',
+            uid: firebaseUser.uid,
+          },
+        });
+        return;
+      }
 
-    if (foundUser) {
-      dispatch({type: 'LOGIN', payload: foundUser});
-      return true;
+      dispatch({type: 'LOGOUT'});
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const getFirebaseMessage = (error: unknown, fallback: string) => {
+    if (error && typeof error === 'object' && 'code' in error) {
+      const code = String((error as {code?: string}).code ?? '');
+      if (code === 'auth/invalid-email') return 'El correo no es válido.';
+      if (code === 'auth/user-disabled') return 'Esta cuenta está deshabilitada.';
+      if (code === 'auth/user-not-found') return 'No existe una cuenta con ese correo.';
+      if (code === 'auth/wrong-password') return 'La contraseña es incorrecta.';
+      if (code === 'auth/email-already-in-use') return 'Este correo ya está registrado.';
+      if (code === 'auth/weak-password') return 'La contraseña debe tener al menos 6 caracteres.';
+      if (code === 'auth/too-many-requests') return 'Demasiados intentos. Intenta más tarde.';
+      if (code === 'auth/network-request-failed') return 'Falta conexión a Internet.';
     }
-    return false;
+
+    return fallback;
   };
 
-  const register = (userData: Omit<AuthUser, 'identificador'>) => {
+  const login = async (identificador: string, password: string): Promise<AuthResult> => {
+    const normalizedEmail = identificador.trim().toLowerCase();
+
+    if (!normalizedEmail.includes('@')) {
+      return { success: false, message: 'Ingresa un correo válido.' };
+    }
+
+    try {
+      const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+      dispatch({
+        type: 'LOGIN',
+        payload: {
+          identificador: result.user.email ?? result.user.uid,
+          email: result.user.email ?? '',
+          nombre: result.user.displayName ?? '',
+          uid: result.user.uid,
+        },
+      });
+      return { success: true };
+    } catch (error) {
+      console.error('Error al iniciar sesión con Firebase:', error);
+      return {
+        success: false,
+        message: getFirebaseMessage(error, 'Correo o contraseña incorrectos.'),
+      };
+    }
+  };
+
+  const register = async (userData: Omit<AuthUser, 'identificador' | 'uid'>): Promise<AuthResult> => {
     const normalizedEmail = userData.email.trim().toLowerCase();
-    if (users.find(u => u.email.toLowerCase() === normalizedEmail)) {
-      return false; 
+
+    if (!normalizedEmail.includes('@')) {
+      return { success: false, message: 'Ingresa un correo válido.' };
     }
-    const newUser = { 
-      ...userData,
-      identificador: normalizedEmail.split('@')[0], 
-      email: normalizedEmail 
-    };
-    setUsers([...users, newUser]);
-    return true;
+
+    if (!userData.password || userData.password.length < 6) {
+      return { success: false, message: 'La contraseña debe tener al menos 6 caracteres.' };
+    }
+
+    try {
+      const result = await createUserWithEmailAndPassword(auth, normalizedEmail, userData.password);
+
+      if (userData.nombre) {
+        await updateProfile(result.user, { displayName: userData.nombre });
+      }
+
+      dispatch({
+        type: 'LOGIN',
+        payload: {
+          identificador: result.user.email ?? result.user.uid,
+          email: result.user.email ?? '',
+          nombre: userData.nombre ?? result.user.displayName ?? '',
+          telefono: userData.telefono,
+          direccion: userData.direccion,
+          uid: result.user.uid,
+        },
+      });
+
+      return { success: true };
+    } catch (error) {
+      console.error('Error al registrar usuario en Firebase:', error);
+      return {
+        success: false,
+        message: getFirebaseMessage(error, 'No se pudo crear la cuenta. Verifica el correo y la contraseña.'),
+      };
+    }
   };
 
-  const recoverPassword = (email: string) => {
+  const recoverPassword = async (email: string): Promise<AuthResult> => {
     const normalizedEmail = email.trim().toLowerCase();
-    return users.some(u => u.email.toLowerCase() === normalizedEmail);
+
+    if (!normalizedEmail.includes('@')) {
+      return { success: false, message: 'Ingresa un correo válido.' };
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      return { success: true };
+    } catch (error) {
+      console.error('Error al recuperar contraseña:', error);
+      return {
+        success: false,
+        message: getFirebaseMessage(error, 'No se pudo enviar el correo de recuperación.'),
+      };
+    }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await signOut(auth);
     dispatch({type: 'LOGOUT'});
   };
 

@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
   ScrollView,
+  Image,
 } from 'react-native';
 import {useAuth} from '../../infrastructure/AuthContext';
 
@@ -41,16 +42,18 @@ export default function LoginScreen() {
     const nextErrors: Record<string, string> = {};
     
     if (!correo.trim()) nextErrors.correo = 'El correo es obligatorio';
+    else if (!correo.includes('@')) nextErrors.correo = 'Ingresa un correo válido';
 
     if (mode === 'LOGIN') {
       if (!password.trim()) nextErrors.password = 'Ingresa tu contraseña';
-    } 
+    }
     
     if (mode === 'REGISTER') {
       if (!nombre.trim()) nextErrors.nombre = 'Ingresa tu nombre y apellido';
       if (!telefono.trim()) nextErrors.telefono = 'Ingresa tu celular';
       if (!direccion.trim()) nextErrors.direccion = 'Ingresa tu dirección';
       if (!password.trim()) nextErrors.password = 'Crea una contraseña';
+      else if (password.length < 6) nextErrors.password = 'La contraseña debe tener al menos 6 caracteres';
       if (!confirmPassword.trim()) nextErrors.confirmPassword = 'Repite tu contraseña';
       else if (password !== confirmPassword) nextErrors.confirmPassword = 'Las contraseñas no coinciden';
       if (!terminos) nextErrors.terminos = 'Debes aceptar las condiciones';
@@ -60,37 +63,37 @@ export default function LoginScreen() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!validate()) return;
 
     if (mode === 'LOGIN') {
-      const success = login(correo, password);
-      if (!success) Alert.alert('Acceso denegado', 'Usuario o contraseña incorrectos.');
-    } 
+      const result = await login(correo, password);
+      if (!result.success) Alert.alert('Acceso denegado', result.message ?? 'Correo o contraseña incorrectos.');
+    }
     else if (mode === 'REGISTER') {
-      const success = register({
+      const result = await register({
         email: correo,
         password: password,
         nombre: nombre,
         telefono: telefono,
         direccion: direccion
       });
-      if (success) {
-        Alert.alert('¡Bienvenido!', 'Tu cuenta ha sido creada. Ahora puedes iniciar sesión.');
+      if (result.success) {
+        Alert.alert('¡Bienvenido!', 'Tu cuenta ha sido creada en Firebase.');
         setMode('LOGIN');
         resetForm();
       } else {
-        Alert.alert('Error', 'Este correo ya está registrado.');
+        Alert.alert('Error', result.message ?? 'No se pudo crear la cuenta.');
       }
-    } 
+    }
     else if (mode === 'RECOVER') {
-      const exists = recoverPassword(correo);
-      if (exists) {
-        Alert.alert('Correo enviado', `Se ha enviado un código de recuperación a ${correo}.`);
+      const result = await recoverPassword(correo);
+      if (result.success) {
+        Alert.alert('Correo enviado', `Se ha enviado un enlace de recuperación a ${correo}.`);
         setMode('LOGIN');
         resetForm();
       } else {
-        Alert.alert('No encontrado', 'No hay ninguna cuenta asociada a este correo.');
+        Alert.alert('No encontrado', result.message ?? 'No se pudo enviar el correo de recuperación.');
       }
     }
   };
@@ -100,10 +103,10 @@ export default function LoginScreen() {
     resetForm();
   };
 
-  const getTitles = () => {
+const getTitles = () => {
     if (mode === 'REGISTER') return { title: 'Nuevo Miembro', sub: 'Crea tu cuenta para gestionar pedidos.' };
     if (mode === 'RECOVER') return { title: 'Recuperar Acceso', sub: 'Te enviaremos un código por correo.' };
-    return { title: 'Cocina de sueños', sub: 'Inicia sesión para gestionar pedidos.' };
+    return { title: 'Cocina de sueños', sub: 'Plataforma BundiKey' };
   };
 
   const { title, sub } = getTitles();
@@ -120,9 +123,18 @@ export default function LoginScreen() {
         )}
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 10 }}>
-          <Text style={styles.eyebrow}>Plataforma La Soleil</Text>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{sub}</Text>
+          <View style={styles.headerContainer}>
+            {mode === 'LOGIN' ? (
+              <Image 
+                source={require('../../assets/Logo Amplio BundiKey.png')} 
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            ) : (
+              <Text style={styles.title}>{title}</Text>
+            )}
+            <Text style={styles.subtitle}>{sub}</Text>
+          </View>
 
           {mode === 'REGISTER' && (
             <>
@@ -151,12 +163,12 @@ export default function LoginScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>{mode === 'LOGIN' ? 'Usuario o Correo' : 'Correo Electrónico'}</Text>
             <TextInput
-              placeholder={mode === 'LOGIN' ? "admin o admin@lasoleil.com" : "ejemplo@lasoleil.com"}
+              placeholder="ejemplo@bundikey.com"
               placeholderTextColor="#A89285"
               value={correo}
               onChangeText={t => { setCorreo(t); setErrors(c => ({...c, correo: ''})); }}
               autoCapitalize="none"
-              keyboardType={mode === 'LOGIN' ? 'default' : 'email-address'}
+              keyboardType="email-address"
               style={styles.input}
             />
             {errors.correo ? <Text style={styles.errorText}>{errors.correo}</Text> : null}
@@ -203,7 +215,7 @@ export default function LoginScreen() {
                 <View style={[styles.checkbox, terminos && styles.checkboxChecked]}>
                   {terminos && <Text style={styles.checkmark}>✓</Text>}
                 </View>
-                <Text style={styles.checkboxLabel}>Acepto las condiciones de trato y políticas de privacidad de La Soleil.</Text>
+                <Text style={styles.checkboxLabel}>Acepto las condiciones de trato y políticas de privacidad de Bundikey.</Text>
               </TouchableOpacity>
               {errors.terminos ? <Text style={styles.errorText}>{errors.terminos}</Text> : null}
             </>
@@ -232,9 +244,11 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFAF2', borderRadius: 20, padding: 24, elevation: 10, maxHeight: '90%' },
   backButton: { alignSelf: 'flex-start', marginBottom: 15, paddingVertical: 5, paddingRight: 10 },
   backButtonText: { color: '#8B4513', fontWeight: '700', fontSize: 16 },
-  eyebrow: { color: '#D9A05B', fontWeight: '700', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8, fontSize: 12 },
-  title: { fontSize: 28, fontWeight: '800', color: '#5A2D22', marginBottom: 8 },
-  subtitle: { fontSize: 15, color: '#8A5F4C', marginBottom: 20, lineHeight: 22 },
+  headerContainer: { alignItems: 'center', marginBottom: 20 },
+  eyebrow: { color: '#D9A05B', fontWeight: '700', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10, fontSize: 12, textAlign: 'center' },
+  title: { fontSize: 28, fontWeight: '800', color: '#5A2D22', marginBottom: 8, textAlign: 'center' },
+  logo: { width: '100%', height: 120, marginBottom: 5 },
+  subtitle: { fontSize: 16, color: '#A67B5B', fontWeight: '700', marginBottom: 10, textAlign: 'center', letterSpacing: 1 },
   row: { flexDirection: 'row', justifyContent: 'space-between' },
   inputGroup: { marginBottom: 16 },
   label: { fontSize: 13, fontWeight: '700', color: '#5A2D22', marginBottom: 8 },

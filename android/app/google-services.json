@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "960163889074",
+    "project_id": "la-soleil-app",
+    "storage_bucket": "la-soleil-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:960163889074:android:fe0806f0d98c96304d2eab",
+        "android_client_info": {
+          "package_name": "com.soleilapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBbRuavkRQR5YlnaDnIk_FaP2ZpbAd07FQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
